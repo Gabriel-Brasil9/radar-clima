@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Radar Clima</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Russo+One&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%230A330A'/%3E%3Ccircle cx='16' cy='16' r='7' fill='none' stroke='%23FFFF00' stroke-width='3'/%3E%3Ccircle cx='16' cy='16' r='2' fill='%23FFFF00'/%3E%3C/svg%3E">
+<style>
+/* tela de senha do Radar Clima: faixa verde da identidade, um campo, um botão */
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0A330A;color:#FFFFFF;font:16px/1.5 Inter,system-ui,sans-serif;padding:24px}
+.box{width:100%;max-width:420px}
+h1{margin:0 0 6px;font:400 40px/1.05 'Russo One',Inter,sans-serif;text-transform:uppercase;color:#FFFF00}
+p{margin:0 0 28px;color:#DDE9D9}
+label{display:block;font-weight:600;margin-bottom:8px}
+input[type=password]{width:100%;min-height:52px;padding:0 16px;font:inherit;font-size:17px;border-radius:12px;border:2px solid #2E6B2E;background:#082608;color:#FFFFFF}
+input[type=password]:focus{outline:none;border-color:#FFFF00}
+.row{display:flex;align-items:center;gap:8px;margin:14px 0 20px;color:#DDE9D9;font-size:15px}
+.row input{width:20px;height:20px;accent-color:#FFFF00}
+button{width:100%;min-height:52px;border:0;border-radius:999px;background:#FFFF00;color:#0A330A;font:700 17px Inter,sans-serif;cursor:pointer}
+button:disabled{opacity:.6;cursor:wait}
+.err{min-height:24px;margin-top:14px;color:#FFC46B;font-weight:600}
+</style>
+</head>
+<body>
+<form class="box" id="f" autocomplete="off">
+  <h1>Radar Clima</h1>
+  <p>O que ganha espaço no Instagram sobre clima e meio ambiente, toda semana.</p>
+  <label for="s">Senha de acesso</label>
+  <input type="password" id="s" autofocus required>
+  <div class="row"><input type="checkbox" id="lembrar"><label for="lembrar" style="margin:0;font-weight:400">Lembrar neste computador</label></div>
+  <button id="b" type="submit">Entrar</button>
+  <div class="err" id="e" role="alert"></div>
+</form>
+<script>
+{
+const SLOT = 'radar-clima-chave';
+const $ = (i) => document.getElementById(i);
+const b64d = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+const b64e = (u) => btoa(String.fromCharCode(...new Uint8Array(u)));
+const store = {
+  get() { for (const s of [sessionStorage, localStorage]) { try { const v = s.getItem(SLOT); if (v) return v; } catch (e) {} } return null; },
+  set(v, keep) { try { sessionStorage.setItem(SLOT, v); } catch (e) {} if (keep) { try { localStorage.setItem(SLOT, v); } catch (e) {} } },
+  clear() { for (const s of [sessionStorage, localStorage]) { try { s.removeItem(SLOT); } catch (e) {} } }
+};
+async function derive(password, meta) {
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: b64d(meta.salt), iterations: meta.iter, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, true, ['decrypt']);
+}
+async function open(key) {
+  const buf = new Uint8Array(await (await fetch('d/app.bin', { cache: 'no-cache' })).arrayBuffer());
+  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf.slice(0, 12) }, key, buf.slice(12));
+  const html = await new Response(new Blob([pt]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+  return html;
+}
+function show(html) { document.open(); document.write(html); document.close(); }
+(async () => {
+  if (!window.crypto || !crypto.subtle || typeof DecompressionStream === 'undefined') { $('e').textContent = 'Este navegador não abre o Radar. Use uma versão recente do Chrome, Edge, Firefox ou Safari.'; return; }
+  const meta = await (await fetch('d/meta.json', { cache: 'no-cache' })).json();
+  const saved = store.get();
+  if (saved) { try { show(await open(await crypto.subtle.importKey('raw', b64d(saved), { name: 'AES-GCM' }, true, ['decrypt']))); return; } catch (e) { store.clear(); } }
+  $('f').addEventListener('submit', async (ev) => {
+    ev.preventDefault(); $('b').disabled = true; $('b').textContent = 'Abrindo…'; $('e').textContent = '';
+    try {
+      const key = await derive($('s').value, meta);
+      const html = await open(key);
+      store.set(b64e(await crypto.subtle.exportKey('raw', key)), $('lembrar').checked);
+      show(html);
+    } catch (e) { $('e').textContent = 'Senha incorreta.'; $('b').disabled = false; $('b').textContent = 'Entrar'; }
+  });
+})();
+}
+</script>
+</body>
+</html>
